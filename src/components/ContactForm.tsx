@@ -3,6 +3,11 @@ import React, { useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { CheckCircle2, ChevronDown, LoaderCircle, Send, X } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
+import {
+  BLOOMPIXEL_FORM_API_KEY,
+  BLOOMPIXEL_FORM_ENDPOINT,
+  isAllowedFormOrigin,
+} from '../lib/bloompixelForm';
 
 export const ContactForm: React.FC = () => {
   const { t, language } = useLanguage();
@@ -31,6 +36,10 @@ export const ContactForm: React.FC = () => {
     language === 'pl' ? 'Wystąpił błąd po stronie serwera. Spróbuj ponownie później.' : 'A server error occurred. Please try again later.';
   const requiredLabel = language === 'pl' ? 'Wymagane' : 'Required';
   const invalidEmailLabel = language === 'pl' ? 'Niepoprawny e-mail' : 'Invalid email address';
+  const originErrorLabel =
+    language === 'pl'
+      ? 'Formularz nie jest dostępny pod tym adresem strony.'
+      : 'The form is not available at this website address.';
 
   const getSubjectLabel = (v: string) => {
     if (v === 'renovation') return t.services.items.tiles;
@@ -56,14 +65,23 @@ export const ContactForm: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsLoading(true);
     setSubmitError(null);
     setFieldErrors({});
 
+    if (process.env.NODE_ENV === 'production' && !isAllowedFormOrigin(window.location.origin)) {
+      setSubmitError(originErrorLabel);
+      return;
+    }
+
+    setIsLoading(true);
+
     try {
-      const res = await fetch('/api/contact', {
+      const res = await fetch(BLOOMPIXEL_FORM_ENDPOINT, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Accept-Language': language },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': BLOOMPIXEL_FORM_API_KEY,
+        },
         body: JSON.stringify({
           name: form.name,
           phone: form.phone,

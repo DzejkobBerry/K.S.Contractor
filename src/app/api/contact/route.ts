@@ -1,118 +1,28 @@
 import { NextResponse } from 'next/server';
+import {
+  BLOOMPIXEL_FORM_API_KEY,
+  BLOOMPIXEL_FORM_ENDPOINT,
+} from '../../../lib/bloompixelForm';
 
 export const runtime = 'nodejs';
 
-const DEFAULT_FORM_ENDPOINT = 'https://www.bloompixel.studio/api/forms/send';
-const DEFAULT_FORM_ORIGIN = 'https://www.kscontractor.pl';
-const ALLOWED_FORM_ORIGINS = [
-  'https://www.kscontractor.pl',
-  'https://kscontractor.pl',
-] as const;
+const FORM_ORIGIN = 'https://www.kscontractor.pl';
 
 type ContactPayload = {
-  name: string;
-  phone: string;
-  email: string;
-  subject: string;
-  message: string;
+  name?: unknown;
+  phone?: unknown;
+  email?: unknown;
+  subject?: unknown;
+  message?: unknown;
 };
-
-type FieldErrorCode = 'required' | 'invalid_email';
 
 const isEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
-
-const getEnvValue = (value: string | undefined) => {
-  let normalized = (value ?? '').trim();
-
-  for (let index = 0; index < 5; index += 1) {
-    const first = normalized[0];
-    const last = normalized[normalized.length - 1];
-    if (normalized.length >= 2 && first === last && (first === '"' || first === "'" || first === '`')) {
-      normalized = normalized.slice(1, -1).trim();
-      continue;
-    }
-    break;
-  }
-
-  return normalized;
-};
-
-export const normalizeOrigin = (value: string) => {
-  const url = new URL(value);
-  const hostname = url.hostname.toLowerCase().replace(/^www\./, '');
-  const port = url.port || (url.protocol === 'https:' ? '443' : url.protocol === 'http:' ? '80' : '');
-
-  return {
-    protocol: url.protocol.toLowerCase(),
-    hostname,
-    port,
-  };
-};
-
-export const isAllowedFormOrigin = (value: string) => {
-  try {
-    const candidate = normalizeOrigin(value);
-
-    return ALLOWED_FORM_ORIGINS.some((allowedOrigin) => {
-      const allowed = normalizeOrigin(allowedOrigin);
-      return (
-        candidate.protocol === allowed.protocol &&
-        candidate.hostname === allowed.hostname &&
-        candidate.port === allowed.port
-      );
-    });
-  } catch {
-    return false;
-  }
-};
-
-const parseJson = async (response: Response) => {
-  try {
-    return (await response.json()) as unknown;
-  } catch {
-    return null;
-  }
-};
 
 export async function POST(request: Request) {
   const isEnglish = request.headers.get('accept-language')?.toLowerCase().startsWith('en') ?? false;
   const localize = (polish: string, english: string) => (isEnglish ? english : polish);
-  const apiKey = getEnvValue(process.env.BLOOMPIXEL_API_KEY);
-  const endpoint = getEnvValue(process.env.BLOOMPIXEL_API_SEND_URL) || DEFAULT_FORM_ENDPOINT;
-  const formOrigin = getEnvValue(process.env.BLOOMPIXEL_FORM_ORIGIN) || DEFAULT_FORM_ORIGIN;
 
-  if (!apiKey) {
-    return NextResponse.json(
-      {
-        success: false,
-        error: localize(
-          'Formularz jest chwilowo niedostępny. Spróbuj ponownie później.',
-          'The form is temporarily unavailable. Please try again later.'
-        ),
-      },
-      { status: 500 }
-    );
-  }
-
-  let endpointUrl: URL;
-  try {
-    endpointUrl = new URL(endpoint);
-    if (endpointUrl.protocol !== 'https:') throw new Error('Unsupported protocol');
-  } catch {
-    return NextResponse.json(
-      { success: false, error: localize('Nieprawidłowa konfiguracja formularza.', 'The form configuration is invalid.') },
-      { status: 500 }
-    );
-  }
-
-  if (!isAllowedFormOrigin(formOrigin)) {
-    return NextResponse.json(
-      { success: false, error: localize('Nieprawidłowa konfiguracja domeny formularza.', 'The form domain is configured incorrectly.') },
-      { status: 500 }
-    );
-  }
-
-  let data: Partial<ContactPayload> | null = null;
+  let data: ContactPayload;
   try {
     data = await request.json();
   } catch {
@@ -122,13 +32,13 @@ export async function POST(request: Request) {
     );
   }
 
-  const name = String(data?.name ?? '').trim();
-  const phone = String(data?.phone ?? '').trim();
-  const email = String(data?.email ?? '').trim();
-  const subject = String(data?.subject ?? '').trim();
-  const message = String(data?.message ?? '').trim();
+  const name = String(data.name ?? '').trim();
+  const phone = String(data.phone ?? '').trim();
+  const email = String(data.email ?? '').trim();
+  const subject = String(data.subject ?? '').trim();
+  const message = String(data.message ?? '').trim();
+  const errors: Record<string, 'required' | 'invalid_email'> = {};
 
-  const errors: Record<string, FieldErrorCode> = {};
   if (!name) errors.name = 'required';
   if (!phone) errors.phone = 'required';
   if (!email) errors.email = 'required';
@@ -141,32 +51,20 @@ export async function POST(request: Request) {
   }
 
   try {
-    const response = await fetch(endpointUrl, {
+    const response = await fetch(BLOOMPIXEL_FORM_ENDPOINT, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
-        Origin: formOrigin,
-        'x-api-key': apiKey,
+        Origin: FORM_ORIGIN,
+        'x-api-key': BLOOMPIXEL_FORM_API_KEY,
       },
-      body: JSON.stringify({
-        name,
-        email,
-        message,
-        phone,
-        subject,
-      }),
+      body: JSON.stringify({ name, email, message, phone, subject }),
       cache: 'no-store',
     });
-    const result = await parseJson(response);
-    const succeeded =
-      response.ok &&
-      typeof result === 'object' &&
-      result !== null &&
-      'success' in result &&
-      result.success === true;
+    const result = (await response.json().catch(() => null)) as { success?: boolean } | null;
 
-    if (!succeeded) {
+    if (!response.ok || result?.success !== true) {
       return NextResponse.json(
         {
           success: false,

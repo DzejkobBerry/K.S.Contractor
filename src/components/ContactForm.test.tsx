@@ -5,6 +5,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ContactForm } from './ContactForm';
+import { isAllowedFormOrigin } from '../lib/bloompixelForm';
 
 vi.mock('../context/LanguageContext', () => ({
   useLanguage: () => ({
@@ -55,6 +56,15 @@ beforeEach(() => {
 });
 
 describe('ContactForm', () => {
+  it('accepts only the configured origin after normalizing a leading www prefix', () => {
+    expect(isAllowedFormOrigin('https://WWW.KSCONTRACTOR.PL')).toBe(true);
+    expect(isAllowedFormOrigin('https://kscontractor.pl')).toBe(true);
+    expect(isAllowedFormOrigin('http://kscontractor.pl')).toBe(false);
+    expect(isAllowedFormOrigin('https://kscontractor.pl:444')).toBe(false);
+    expect(isAllowedFormOrigin('https://form.kscontractor.pl')).toBe(false);
+    expect(isAllowedFormOrigin('https://other-domain.pl')).toBe(false);
+  });
+
   it('shows the sending state, maps all fields, and clears them after success=true', async () => {
     let resolveRequest!: (response: Response) => void;
     const fetchMock = vi.fn(
@@ -75,8 +85,13 @@ describe('ContactForm', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     const [url, options] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe('/api/contact');
+    expect(url).toBe('https://www.bloompixel.studio/api/forms/send');
     expect(options.method).toBe('POST');
+    expect(options.mode).toBeUndefined();
+    expect(options.headers).toEqual({
+      'Content-Type': 'application/json',
+      'x-api-key': 'bp_live_sgjp29ksxenwqp5d8ezg0tsx',
+    });
     expect(JSON.parse(String(options.body))).toEqual({
       name: 'Jan Kowalski',
       phone: '+48 500 600 700',
