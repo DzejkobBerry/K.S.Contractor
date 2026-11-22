@@ -83,7 +83,7 @@ export const ContactForm: React.FC = () => {
           }
         | null;
 
-      const isOk = Boolean(json && (json.ok === true || json.success === true));
+      const isOk = Boolean(json && json.success === true);
       if (!res.ok || !json || !isOk) {
         if (json && typeof json === 'object' && 'errors' in json && json.errors) {
           const mapped: Record<string, string> = {};

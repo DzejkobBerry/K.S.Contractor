@@ -2,6 +2,13 @@ import { NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
 
+const DEFAULT_FORM_ENDPOINT = 'https://www.bloompixel.studio/api/forms/send';
+const DEFAULT_FORM_ORIGIN = 'https://www.kscontractor.pl';
+const ALLOWED_FORM_ORIGINS = [
+  'https://www.kscontractor.pl',
+  'https://kscontractor.pl',
+] as const;
+
 type ContactPayload = {
   name: string;
   phone: string;
@@ -12,207 +19,114 @@ type ContactPayload = {
 
 type FieldErrorCode = 'required' | 'invalid_email';
 
-const isEmail = (v: string) =>
-  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+const isEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
-const normalizeEnvValue = (v: string | undefined) => {
-  let s = (v ?? '').toString().trim();
-  if (!s) return '';
-  for (let i = 0; i < 5; i++) {
-    const first = s[0];
-    const last = s[s.length - 1];
-    if (s.length >= 2 && first === last && (first === '"' || first === "'" || first === '`')) {
-      s = s.slice(1, -1).trim();
+const getEnvValue = (value: string | undefined) => {
+  let normalized = (value ?? '').trim();
+
+  for (let index = 0; index < 5; index += 1) {
+    const first = normalized[0];
+    const last = normalized[normalized.length - 1];
+    if (normalized.length >= 2 && first === last && (first === '"' || first === "'" || first === '`')) {
+      normalized = normalized.slice(1, -1).trim();
       continue;
     }
     break;
   }
-  return s;
+
+  return normalized;
 };
 
-const parseHttpsUrl = (raw: string) => {
-  const u = new URL(raw);
-  if (u.protocol !== 'https:') throw new Error('Invalid protocol');
-  return u;
-};
-
-const seemsApiUrl = (u: URL) => {
-  const p = u.pathname.toLowerCase();
-  if (p.includes('/api/')) return true;
-  if (p.endsWith('/api')) return true;
-  if (p.endsWith('/send') || p.endsWith('/submit')) return true;
-  if (p.endsWith('/contact')) return false;
-  return false;
-};
-
-type ForwardFailure = {
-  status: number;
-  contentType: string;
-  bodySnippet: string;
-};
-
-const readSnippet = async (res: Response, limit: number) => {
-  const txt = await res.text().catch(() => '');
-  return txt.length > limit ? txt.slice(0, limit) : txt;
-};
-
-const isHtmlLike = (contentType: string, bodySnippet: string) => {
-  if (contentType.toLowerCase().includes('text/html')) return true;
-  const s = bodySnippet.trimStart().toLowerCase();
-  if (s.startsWith('<!doctype') || s.startsWith('<html') || s.startsWith('<head')) return true;
-  return false;
-};
-
-const forwardToBloompixel = async (args: {
-  url: string;
-  apiKey: string;
-  origin: string;
-  payload: { name: string; email: string; message: string; subject: string; phone: string };
-}) => {
-  const commonHeaders = {
-    Authorization: `Bearer ${args.apiKey}`,
-    'X-API-Key': args.apiKey,
-    Origin: args.origin,
-  } as const;
-
-  const tryJson = async () => {
-    const res = await fetch(args.url, {
-      method: 'POST',
-      headers: {
-        ...commonHeaders,
-        'Content-Type': 'application/json',
-        Accept: 'application/json, text/plain, */*',
-      },
-      body: JSON.stringify(args.payload),
-    });
-    const contentType = res.headers.get('content-type') ?? '';
-    const bodySnippet = await readSnippet(res, 800);
-    return { res, contentType, bodySnippet };
-  };
-
-  const tryForm = async () => {
-    const mergedMessage = [
-      args.payload.subject ? `Subject: ${args.payload.subject}` : '',
-      args.payload.phone ? `Phone: ${args.payload.phone}` : '',
-      '',
-      args.payload.message,
-    ]
-      .filter(Boolean)
-      .join('\n');
-
-    const formBody = new URLSearchParams({
-      name: args.payload.name,
-      email: args.payload.email,
-      message: mergedMessage,
-    });
-
-    const res = await fetch(args.url, {
-      method: 'POST',
-      headers: {
-        ...commonHeaders,
-        'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-        Accept: 'application/json, text/plain, */*',
-      },
-      body: formBody.toString(),
-    });
-    const contentType = res.headers.get('content-type') ?? '';
-    const bodySnippet = await readSnippet(res, 800);
-    return { res, contentType, bodySnippet };
-  };
-
-  const first = await tryJson();
-  if (first.res.ok) return { ok: true as const, forwarded: true as const, urlUsed: args.url };
-
-  if ([400, 415, 422].includes(first.res.status)) {
-    const second = await tryForm();
-    if (second.res.ok) return { ok: true as const, forwarded: true as const, urlUsed: args.url };
-    return {
-      ok: false as const,
-      failure: {
-        status: second.res.status,
-        contentType: second.contentType,
-        bodySnippet: second.bodySnippet,
-      } satisfies ForwardFailure,
-    };
-  }
+export const normalizeOrigin = (value: string) => {
+  const url = new URL(value);
+  const hostname = url.hostname.toLowerCase().replace(/^www\./, '');
+  const port = url.port || (url.protocol === 'https:' ? '443' : url.protocol === 'http:' ? '80' : '');
 
   return {
-    ok: false as const,
-    failure: {
-      status: first.res.status,
-      contentType: first.contentType,
-      bodySnippet: first.bodySnippet,
-    } satisfies ForwardFailure,
+    protocol: url.protocol.toLowerCase(),
+    hostname,
+    port,
   };
 };
 
-export async function POST(req: Request) {
-  const isEnglish = req.headers.get('accept-language')?.toLowerCase().startsWith('en') ?? false;
-  const localize = (pl: string, en: string) => (isEnglish ? en : pl);
-  const apiKey = normalizeEnvValue(process.env.BLOOMPIXEL_API_KEY);
+export const isAllowedFormOrigin = (value: string) => {
+  try {
+    const candidate = normalizeOrigin(value);
+
+    return ALLOWED_FORM_ORIGINS.some((allowedOrigin) => {
+      const allowed = normalizeOrigin(allowedOrigin);
+      return (
+        candidate.protocol === allowed.protocol &&
+        candidate.hostname === allowed.hostname &&
+        candidate.port === allowed.port
+      );
+    });
+  } catch {
+    return false;
+  }
+};
+
+const parseJson = async (response: Response) => {
+  try {
+    return (await response.json()) as unknown;
+  } catch {
+    return null;
+  }
+};
+
+export async function POST(request: Request) {
+  const isEnglish = request.headers.get('accept-language')?.toLowerCase().startsWith('en') ?? false;
+  const localize = (polish: string, english: string) => (isEnglish ? english : polish);
+  const apiKey = getEnvValue(process.env.BLOOMPIXEL_API_KEY);
+  const endpoint = getEnvValue(process.env.BLOOMPIXEL_API_SEND_URL) || DEFAULT_FORM_ENDPOINT;
+  const formOrigin = getEnvValue(process.env.BLOOMPIXEL_FORM_ORIGIN) || DEFAULT_FORM_ORIGIN;
+
   if (!apiKey) {
     return NextResponse.json(
-      { ok: false, success: false, error: localize('Brak BLOOMPIXEL_API_KEY w konfiguracji serwera.', 'The server configuration is incomplete.') },
-      { status: 500 }
-    );
-  }
-
-  const envAny = process.env as Record<string, string | undefined>;
-  const sendUrlEnv = normalizeEnvValue(process.env.BLOOMPIXEL_API_SEND_URL);
-  const fallbackUrlEnv = normalizeEnvValue(envAny.bloompixel_api_url);
-
-  if (!sendUrlEnv && !fallbackUrlEnv) {
-    return NextResponse.json(
       {
-        ok: false,
         success: false,
         error: localize(
-          'Brak BLOOMPIXEL_API_SEND_URL (lub fallback: bloompixel_api_url) w konfiguracji serwera.',
-          'The server configuration is incomplete.'
+          'Formularz jest chwilowo niedostępny. Spróbuj ponownie później.',
+          'The form is temporarily unavailable. Please try again later.'
         ),
       },
       { status: 500 }
     );
   }
 
-  let sendUrlParsed: URL | null = null;
-  let fallbackUrlParsed: URL | null = null;
+  let endpointUrl: URL;
   try {
-    if (sendUrlEnv) sendUrlParsed = parseHttpsUrl(sendUrlEnv);
-    if (fallbackUrlEnv) fallbackUrlParsed = parseHttpsUrl(fallbackUrlEnv);
+    endpointUrl = new URL(endpoint);
+    if (endpointUrl.protocol !== 'https:') throw new Error('Unsupported protocol');
   } catch {
     return NextResponse.json(
-      { ok: false, success: false, error: localize('Niepoprawny URL Bloompixel (musi być poprawny i zaczynać się od https://).', 'The server configuration is invalid.') },
+      { success: false, error: localize('Nieprawidłowa konfiguracja formularza.', 'The form configuration is invalid.') },
       { status: 500 }
     );
   }
 
-  const candidates = [sendUrlParsed?.toString(), fallbackUrlParsed?.toString()].filter(
-    (v, i, arr): v is string => Boolean(v) && arr.indexOf(v) === i
-  );
-
-  const orderedCandidates = [...candidates].sort((a, b) => {
-    const aApi = seemsApiUrl(new URL(a));
-    const bApi = seemsApiUrl(new URL(b));
-    if (aApi === bApi) return 0;
-    return aApi ? -1 : 1;
-  });
+  if (!isAllowedFormOrigin(formOrigin)) {
+    return NextResponse.json(
+      { success: false, error: localize('Nieprawidłowa konfiguracja domeny formularza.', 'The form domain is configured incorrectly.') },
+      { status: 500 }
+    );
+  }
 
   let data: Partial<ContactPayload> | null = null;
   try {
-    data = await req.json();
+    data = await request.json();
   } catch {
     return NextResponse.json(
-      { ok: false, message: localize('Nieprawidłowy format danych.', 'Invalid request data format.') },
+      { success: false, error: localize('Nieprawidłowy format danych.', 'Invalid request data format.') },
       { status: 400 }
     );
   }
 
-  const name = (data?.name || '').toString().trim();
-  const phone = (data?.phone || '').toString().trim();
-  const email = (data?.email || '').toString().trim();
-  const subject = (data?.subject || '').toString().trim();
-  const message = (data?.message || '').toString().trim();
+  const name = String(data?.name ?? '').trim();
+  const phone = String(data?.phone ?? '').trim();
+  const email = String(data?.email ?? '').trim();
+  const subject = String(data?.subject ?? '').trim();
+  const message = String(data?.message ?? '').trim();
 
   const errors: Record<string, FieldErrorCode> = {};
   if (!name) errors.name = 'required';
@@ -223,82 +137,59 @@ export async function POST(req: Request) {
   if (!message) errors.message = 'required';
 
   if (Object.keys(errors).length > 0) {
-    return NextResponse.json({ ok: false, success: false, errors }, { status: 400 });
+    return NextResponse.json({ success: false, errors }, { status: 400 });
   }
 
   try {
-    const payload = { name, email, message, subject, phone };
-    const configuredOrigin = normalizeEnvValue(process.env.BLOOMPIXEL_FORM_ORIGIN);
-    const requestOrigin = configuredOrigin || normalizeEnvValue(req.headers.get('origin') ?? undefined) || new URL(req.url).origin;
+    const response = await fetch(endpointUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Origin: formOrigin,
+        'x-api-key': apiKey,
+      },
+      body: JSON.stringify({
+        name,
+        email,
+        message,
+        phone,
+        subject,
+      }),
+      cache: 'no-store',
+    });
+    const result = await parseJson(response);
+    const succeeded =
+      response.ok &&
+      typeof result === 'object' &&
+      result !== null &&
+      'success' in result &&
+      result.success === true;
 
-    let lastFailure: ForwardFailure | null = null;
-    let lastUrlUsed: string | null = null;
-    let firstWasWww: boolean = false;
-
-    for (let i = 0; i < orderedCandidates.length; i++) {
-      const url = orderedCandidates[i];
-      lastUrlUsed = url;
-      console.info(`[contact] forwarding -> ${url}`);
-
-      const result = await forwardToBloompixel({ url, apiKey, origin: requestOrigin, payload });
-      if (result.ok) {
-        console.info(`[contact] forwarded ok`);
-        return NextResponse.json({ ok: true, success: true, forwarded: true });
-      }
-
-      const ct = result.failure.contentType;
-      const isHtml = isHtmlLike(ct, result.failure.bodySnippet);
-      console.info(`[contact] forward failed status=${result.failure.status} content-type=${ct || '(none)'}`);
-      if (result.failure.bodySnippet) console.info(`[contact] forward body (snippet): ${result.failure.bodySnippet}`);
-
-      lastFailure = result.failure;
-
-      const isLikelyWwwFormIssue = isHtml || result.failure.status === 405;
-
-      if (i === 0 && sendUrlParsed && url === sendUrlParsed.toString() && isLikelyWwwFormIssue) {
-        firstWasWww = true;
-      }
-
-      if (!isLikelyWwwFormIssue) break;
-    }
-
-    if (!lastFailure) {
-      return NextResponse.json(
-        { ok: false, success: false, error: localize('Nie udało się wysłać wiadomości.', 'The message could not be sent.') },
-        { status: 502 }
-      );
-    }
-
-    if (firstWasWww) {
+    if (!succeeded) {
       return NextResponse.json(
         {
-          ok: false,
           success: false,
-          forwarded: false,
           error: localize(
-            'BLOOMPIXEL_API_SEND_URL wskazuje na stronę WWW, a nie API – ustaw prawidłowy endpoint.',
-            'The message service endpoint is configured incorrectly.'
+            'Nie udało się wysłać wiadomości. Spróbuj ponownie.',
+            'The message could not be sent. Please try again.'
           ),
-          details: { status: lastFailure.status, contentType: lastFailure.contentType, urlUsed: lastUrlUsed },
         },
-        { status: 502 }
+        { status: response.status >= 500 ? 502 : 400 }
       );
     }
 
-    return NextResponse.json(
-      {
-        ok: false,
-        success: false,
-        forwarded: false,
-        error: localize('Forwarding do Bloompixel nie powiódł się.', 'The message could not be forwarded to the delivery service.'),
-        details: { status: lastFailure.status, contentType: lastFailure.contentType, urlUsed: lastUrlUsed },
-      },
-      { status: 502 }
-    );
+    return NextResponse.json({ success: true });
   } catch {
     return NextResponse.json(
-      { ok: false, success: false, error: localize('Błąd połączenia z serwisem.', 'Could not connect to the message service.') },
-      { status: 500 }
+      {
+        success: false,
+        error: localize(
+          'Nie udało się połączyć z usługą formularza. Spróbuj ponownie później.',
+          'Could not connect to the form service. Please try again later.'
+        ),
+      },
+      { status: 502 }
     );
   }
 }
