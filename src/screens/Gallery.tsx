@@ -113,12 +113,16 @@ export const Gallery: React.FC = () => {
                 <img
                   src={project.url}
                   alt=""
+                  loading="lazy"
+                  decoding="async"
                   className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-40"
                   referrerPolicy="no-referrer"
                 />
                 <img
                   src={project.url}
                   alt={language === 'pl' ? `Zdjęcie z realizacji ${i + 1}` : `Project photo ${i + 1}`}
+                  loading="lazy"
+                  decoding="async"
                   className="absolute inset-0 w-full h-full object-contain p-2 group-hover:scale-105 transition-transform duration-700"
                   referrerPolicy="no-referrer"
                 />
@@ -177,12 +181,14 @@ export const Gallery: React.FC = () => {
               <img
                 src={projects[selectedIndex].url}
                 alt=""
+                decoding="async"
                 className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-35"
                 referrerPolicy="no-referrer"
               />
               <img
                 src={projects[selectedIndex].url}
                 alt={language === 'pl' ? `Zdjęcie z realizacji ${selectedIndex + 1}` : `Project photo ${selectedIndex + 1}`}
+                decoding="async"
                 className="absolute inset-0 w-full h-full object-contain"
                 referrerPolicy="no-referrer"
               />

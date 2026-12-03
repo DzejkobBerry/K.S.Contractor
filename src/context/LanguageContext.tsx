@@ -11,23 +11,42 @@ interface LanguageContextType {
 
 const LanguageContext = createContext<LanguageContextType | undefined>(undefined);
 
+const LANGUAGE_STORAGE_KEY = 'ks_contractor_lang';
+
+const readStoredLanguage = (): Language | null => {
+  try {
+    const savedLang = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
+
+    if (savedLang === 'pl' || savedLang === 'en') return savedLang;
+    // Dutch used to be supported. Keep the old migration, but do not let a
+    // blocked storage API prevent the language dialog from working.
+    if (savedLang === 'nl') return 'en';
+  } catch {
+    // Safari privacy settings and embedded mobile browsers may deny storage.
+  }
+
+  return null;
+};
+
+const storeLanguage = (language: Language) => {
+  try {
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
+  } catch {
+    // The chosen language still works for the current page view.
+  }
+};
+
 export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [language, setLanguageState] = useState<Language>('pl');
   const [showModal, setShowModal] = useState(false);
 
   useEffect(() => {
-    const savedLang = localStorage.getItem('ks_contractor_lang');
+    const savedLang = readStoredLanguage();
 
-    if (savedLang === 'pl' || savedLang === 'en') {
+    if (savedLang) {
       setLanguageState(savedLang);
       setShowModal(false);
-      return;
-    }
-
-    if (savedLang === 'nl') {
-      setLanguageState('en');
-      localStorage.setItem('ks_contractor_lang', 'en');
-      setShowModal(false);
+      storeLanguage(savedLang);
       return;
     }
 
@@ -41,8 +60,8 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const setLanguage = (lang: Language) => {
     setLanguageState(lang);
-    localStorage.setItem('ks_contractor_lang', lang);
     setShowModal(false);
+    storeLanguage(lang);
   };
 
   const closeModal = () => setShowModal(false);

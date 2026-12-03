@@ -47,6 +47,8 @@ export const About: React.FC = () => {
                   <img
                     src="https://images-website-bloompixel.s3.eu-north-1.amazonaws.com/KS-contractor.nl/logo-K.S.webp"
                     alt={language === 'pl' ? 'Logo K.S. Contractor' : 'K.S. Contractor logo'}
+                    loading="lazy"
+                    decoding="async"
                     className="max-w-full max-h-full object-contain transition-all duration-700"
                     referrerPolicy="no-referrer"
                   />
@@ -70,6 +72,8 @@ export const About: React.FC = () => {
                   <img
                     src="https://images-website-bloompixel.s3.eu-north-1.amazonaws.com/KS-contractor.nl/Pracownik-K.S.webp"
                     alt={language === 'pl' ? 'Wykonawca K.S. Contractor podczas pracy' : 'K.S. Contractor at work'}
+                    loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover transition-all duration-700"
                     referrerPolicy="no-referrer"
                   />

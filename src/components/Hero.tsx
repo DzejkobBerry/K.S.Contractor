@@ -25,6 +25,8 @@ export const Hero: React.FC = () => {
           transition={{ duration: 3, ease: "easeOut" }}
           src="https://i.imgur.com/mALVbNO.jpeg"
           alt="Construction Background"
+          fetchPriority="high"
+          decoding="async"
           className="w-full h-full object-cover"
           referrerPolicy="no-referrer"
         />

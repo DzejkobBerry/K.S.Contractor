@@ -1,10 +1,21 @@
 "use client";
-import React from 'react';
+import React, { useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useLanguage } from '../context/LanguageContext';
 
 export const LanguageModal: React.FC = () => {
   const { showModal, setLanguage, t } = useLanguage();
+
+  useEffect(() => {
+    if (!showModal) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [showModal]);
 
   const FlagIcon = ({ code }: { code: 'pl' | 'en' }) => {
     if (code === 'pl') {
@@ -40,14 +51,17 @@ export const LanguageModal: React.FC = () => {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-navy/90 backdrop-blur-xl p-4"
+          className="fixed inset-0 z-[300] flex min-h-[100dvh] items-center justify-center overflow-y-auto bg-navy/95 p-4 backdrop-blur-sm sm:backdrop-blur-xl"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="language-dialog-title"
         >
           <motion.div
             initial={{ scale: 0.9, opacity: 0, y: 20 }}
             animate={{ scale: 1, opacity: 1, y: 0 }}
-            className="glass-card max-w-md w-full p-8 rounded-2xl text-center border-gold/20"
+            className="glass-card my-auto w-full max-w-md rounded-2xl border-gold/20 p-6 text-center sm:p-8"
           >
-            <h2 className="text-3xl mb-2 text-gold font-display">
+            <h2 id="language-dialog-title" className="text-3xl mb-2 text-gold font-display">
               K.S. <span className="normal-case">Contractor</span>
             </h2>
             <p className="text-muted mb-8">{t.modal.choose}</p>
@@ -55,7 +69,7 @@ export const LanguageModal: React.FC = () => {
             <div className="grid grid-cols-1 gap-4">
               <button
                 onClick={() => setLanguage('pl')}
-                className="group relative overflow-hidden px-6 py-4 rounded-xl bg-white/5 border border-white/10 hover:border-gold/50 transition-all duration-300"
+                className="group relative min-h-14 touch-manipulation overflow-hidden rounded-xl border border-white/10 bg-white/5 px-6 py-4 transition-all duration-300 hover:border-gold/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
               >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
@@ -68,7 +82,7 @@ export const LanguageModal: React.FC = () => {
 
               <button
                 onClick={() => setLanguage('en')}
-                className="group relative overflow-hidden px-6 py-4 rounded-xl bg-white/5 border border-white/10 hover:border-gold/50 transition-all duration-300"
+                className="group relative min-h-14 touch-manipulation overflow-hidden rounded-xl border border-white/10 bg-white/5 px-6 py-4 transition-all duration-300 hover:border-gold/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
               >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">

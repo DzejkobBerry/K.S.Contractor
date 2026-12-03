@@ -77,6 +77,8 @@ export const Home: React.FC = () => {
                 <img
                   src={img}
                   alt={language === 'pl' ? `Realizacja ${i + 1}` : `Project ${i + 1}`}
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-1000"
                   referrerPolicy="no-referrer"
                 />
